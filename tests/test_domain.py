@@ -5,10 +5,37 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from construction_platform import analyze_image, assistant_reply, estimate_project, format_inr, get_weather_advisory
-from domain import CRACK_DEMO, SAFETY_DEMO, validate_crack_report, validate_safety_report
+from domain import (
+    CRACK_DEMO, SAFETY_DEMO, calculate_decision_matrix,
+    validate_crack_report, validate_decision_matrix, validate_safety_report,
+)
 
 
 class ConstructionPlatformTests(unittest.TestCase):
+    def test_weighted_decision_scores_and_normalization(self):
+        criteria = [{"criterion": "Fit", "weight": 2}, {"criterion": "Cost", "weight": 1}]
+        ratings = {"Fit": {"A": 5, "B": 3}, "Cost": {"A": 2, "B": 4}}
+        result = calculate_decision_matrix(criteria, ratings, ["A", "B"])
+        self.assertEqual(result["rows"][0]["weighted_scores"]["A"], 10)
+        self.assertEqual(result["totals"], {"A": 12, "B": 10})
+        self.assertAlmostEqual(result["normalized_percentages"]["A"], 80)
+        self.assertEqual(result["highest_scoring_option"], "A")
+
+    def test_decision_matrix_rejects_bad_weights_ratings_and_options(self):
+        criteria = [{"criterion": "Fit", "weight": 1}]
+        with self.assertRaises(ValueError):
+            validate_decision_matrix([{"criterion": "Fit", "weight": -1}], {"Fit": {"A": 3, "B": 3}}, ["A", "B"])
+        with self.assertRaises(ValueError):
+            validate_decision_matrix([{"criterion": "Fit", "weight": float("inf")}], {"Fit": {"A": 3, "B": 3}}, ["A", "B"])
+        with self.assertRaises(ValueError):
+            validate_decision_matrix(criteria, {"Fit": {"A": 0, "B": 3}}, ["A", "B"])
+        with self.assertRaises(ValueError):
+            validate_decision_matrix(criteria, {"Fit": {"A": 3, "B": 3}}, ["A", "A"])
+
+    def test_missing_rating_blocks_calculation_instead_of_becoming_zero(self):
+        with self.assertRaisesRegex(ValueError, "Missing ratings"):
+            calculate_decision_matrix([{"criterion": "Fit", "weight": 1}], {"Fit": {"A": 4, "B": None}}, ["A", "B"])
+
     def test_project_estimate_scales_with_area_and_completion(self):
         half = estimate_project("Residential", 1000, "Tier 2", 50)
         full = estimate_project("Residential", 2000, "Tier 2", 100)
